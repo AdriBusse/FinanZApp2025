@@ -9,6 +9,7 @@ import {
   TextInput,
   FlatList,
   ActivityIndicator,
+  Keyboard,
 } from 'react-native';
 import { useQuery } from '@apollo/client/react';
 import { useNavigation } from '@react-navigation/native';
@@ -17,6 +18,7 @@ import FormBottomSheet from '../../FormBottomSheet';
 import Calendar from '../../atoms/Calendar';
 import { preferences } from '../../../services/preferences';
 import { GET_EXPENSE_CATEGORIES_BY_USAGE } from '../../../queries/GetExpenseCategories';
+import { GET_EXPENSE_TRANSACTION_TITLE_SUGGESTIONS } from '../../../queries/GetExpenseTransactionTitleSuggestions';
 import type { IGetExpenseCategories } from '../../../queries/types/IGetExpenseCategories';
 import IconSymbol from '../../atoms/IconSymbol';
 
@@ -99,6 +101,8 @@ export default function CreateExpenseTransactionSheet({
   const navigation = useNavigation<any>();
   const [amount, setAmount] = useState('');
   const [describtion, setDescribtion] = useState('');
+  const [titleFocused, setTitleFocused] = useState(false);
+  const [debouncedTitlePrefix, setDebouncedTitlePrefix] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
     null,
   );
@@ -124,6 +128,31 @@ export default function CreateExpenseTransactionSheet({
   const [submitting, setSubmitting] = useState(false);
   const amountInputRef = useRef<TextInput | null>(null);
 
+  const titlePrefix = describtion.trim();
+  const searchableTitle = Array.from(titlePrefix).length >= 2;
+  useEffect(() => {
+    if (!open || !titleFocused || !searchableTitle) return;
+    const timer = setTimeout(() => setDebouncedTitlePrefix(titlePrefix), 200);
+    return () => clearTimeout(timer);
+  }, [open, titleFocused, searchableTitle, titlePrefix]);
+
+  const showTitleSuggestions =
+    open &&
+    titleFocused &&
+    (!titlePrefix || (searchableTitle && titlePrefix === debouncedTitlePrefix));
+  const { data: suggestionsData, loading: suggestionsLoading } = useQuery<
+    { getExpenseTransactionTitleSuggestions: string[] },
+    { prefix: string }
+  >(GET_EXPENSE_TRANSACTION_TITLE_SUGGESTIONS, {
+    variables: { prefix: titlePrefix },
+    skip: !showTitleSuggestions,
+    fetchPolicy: 'no-cache',
+  });
+  const titleSuggestions =
+    showTitleSuggestions && !suggestionsLoading
+      ? suggestionsData?.getExpenseTransactionTitleSuggestions ?? []
+      : [];
+
   // Load persisted autocategorize default when opening
   useEffect(() => {
     if (open) {
@@ -140,6 +169,8 @@ export default function CreateExpenseTransactionSheet({
     if (!open) {
       setAmount('');
       setDescribtion('');
+      setTitleFocused(false);
+      setDebouncedTitlePrefix('');
       setSelectedCategoryId(null);
       setCategoryOpen(false);
       setSubmitting(false);
@@ -277,12 +308,35 @@ export default function CreateExpenseTransactionSheet({
               <TextInput
                 value={describtion}
                 onChangeText={setDescribtion}
+                onFocus={() => setTitleFocused(true)}
+                onBlur={() => setTitleFocused(false)}
                 placeholder="Groceries from Whole Foods"
                 placeholderTextColor="#6b7280"
                 returnKeyType="next"
                 style={styles.titleInput}
               />
             </View>
+            {titleSuggestions.length > 0 && (
+              <View style={styles.titleSuggestions}>
+                {titleSuggestions.map((title, index) => (
+                  <TouchableOpacity
+                    key={`${index}:${title}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    style={styles.titleSuggestion}
+                    onPress={() => {
+                      setDescribtion(title);
+                      setTitleFocused(false);
+                      Keyboard.dismiss();
+                    }}
+                  >
+                    <Text style={styles.titleSuggestionText} numberOfLines={1}>
+                      {title}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
 
           <View>
@@ -542,6 +596,22 @@ const styles = StyleSheet.create({
     color: '#f8fafc',
     fontSize: 18,
     fontWeight: '600',
+  },
+  titleSuggestions: {
+    marginTop: 4,
+    backgroundColor: '#1f2937',
+    borderRadius: 12,
+    borderColor: '#374151',
+    borderWidth: 1,
+  },
+  titleSuggestion: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  titleSuggestionText: {
+    color: '#cbd5e1',
+    fontSize: 16,
   },
   inlineRow: {
     flexDirection: 'row',
