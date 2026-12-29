@@ -4,6 +4,6 @@ export interface IGetExpenseCategories {
 interface Category {
   id: string;
   name: string;
-  color: string;
-  icon: string;
+  color: string | null;
+  icon: string | null;
 }

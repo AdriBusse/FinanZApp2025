@@ -8,16 +8,76 @@ import {
   Switch,
   TextInput,
   FlatList,
+  ActivityIndicator,
 } from 'react-native';
+import { useQuery } from '@apollo/client/react';
 import { useNavigation } from '@react-navigation/native';
-import { Calendar as CalendarIcon, Plus, X } from 'lucide-react-native';
+import { Calendar as CalendarIcon } from 'lucide-react-native';
 import FormBottomSheet from '../../FormBottomSheet';
 import Calendar from '../../atoms/Calendar';
 import { preferences } from '../../../services/preferences';
-import { useExpenses } from '../../../hooks/useExpenses';
+import { GET_EXPENSE_CATEGORIES_BY_USAGE } from '../../../queries/GetExpenseCategories';
+import type { IGetExpenseCategories } from '../../../queries/types/IGetExpenseCategories';
 import IconSymbol from '../../atoms/IconSymbol';
 
-const EMPTY_CATEGORIES: any[] = [];
+const EMPTY_CATEGORIES: IGetExpenseCategories['getExpenseCategories'] = [];
+const ACCENT = '#3b82f6';
+const SHORTCUT_COUNT = 5;
+
+function CategoryOptionSeparator() {
+  return <View style={styles.separator} />;
+}
+
+function CategoryTile({
+  label,
+  icon,
+  color,
+  selected,
+  opensList,
+  onPress,
+}: {
+  label: string;
+  icon: string;
+  color?: string | null;
+  selected: boolean;
+  opensList?: boolean;
+  onPress: () => void;
+}) {
+  const accent = color && /^#[0-9a-f]{6}$/i.test(color) ? color : ACCENT;
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.categoryTile,
+        selected && { borderColor: accent, backgroundColor: `${accent}26` },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={
+        opensList
+          ? selected
+            ? `All categories, selected ${label}`
+            : 'All categories'
+          : label
+      }
+      accessibilityState={{ selected }}
+      activeOpacity={0.8}
+      onPress={onPress}
+    >
+      <IconSymbol name={icon} size={22} color={accent} />
+      <Text
+        numberOfLines={1}
+        style={[styles.tileLabel, selected && styles.tileLabelSelected]}
+      >
+        {label}
+      </Text>
+      {opensList && selected && (
+        <View style={styles.moreIndicator}>
+          <IconSymbol name="chevron-down" size={13} color={accent} />
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
 
 export default function CreateExpenseTransactionSheet({
   open,
@@ -49,11 +109,15 @@ export default function CreateExpenseTransactionSheet({
   const [month, setMonth] = useState(now.getMonth()); // 0-11
   const [day, setDay] = useState(now.getDate());
 
-  const { categoriesQuery } = useExpenses({
-    includeCategories: open,
-    includeList: false,
+  const {
+    data: categoriesData,
+    loading,
+    error: categoryError,
+    refetch,
+  } = useQuery<IGetExpenseCategories>(GET_EXPENSE_CATEGORIES_BY_USAGE, {
+    skip: !open,
+    fetchPolicy: 'cache-and-network',
   });
-  const { data: categoriesData, loading } = categoriesQuery;
   const categories = categoriesData?.getExpenseCategories ?? EMPTY_CATEGORIES;
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -77,6 +141,7 @@ export default function CreateExpenseTransactionSheet({
       setAmount('');
       setDescribtion('');
       setSelectedCategoryId(null);
+      setCategoryOpen(false);
       setSubmitting(false);
       const t = new Date();
       setYear(t.getFullYear());
@@ -92,29 +157,48 @@ export default function CreateExpenseTransactionSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [year, month]);
 
-  // Transform categories for dropdown
-  const dropdownOptions = useMemo(() => {
-    const categoryOptions = categories.map(cat => ({
-      id: cat.id,
-      label: cat.name,
-      icon: cat.icon || undefined,
-      color: cat.color || undefined,
-    }));
-    return categoryOptions;
-  }, [categories]);
-  const selectedCategory = useMemo(
-    () => categories.find(cat => cat.id === selectedCategoryId) || null,
-    [categories, selectedCategoryId],
+  const selectedCategoryIndex = categories.findIndex(
+    category => category.id === selectedCategoryId,
   );
+  const moreSelection =
+    selectedCategoryIndex >= SHORTCUT_COUNT
+      ? categories[selectedCategoryIndex]
+      : undefined;
+  const renderCategoryTile = (index: number) => {
+    const category = categories[index];
+    return category ? (
+      <CategoryTile
+        key={category.id}
+        label={category.name}
+        icon={category.icon || 'tag'}
+        color={category.color}
+        selected={category.id === selectedCategoryId}
+        onPress={() =>
+          setSelectedCategoryId(
+            category.id === selectedCategoryId ? null : category.id,
+          )
+        }
+      />
+    ) : (
+      <View key={index} style={[styles.categoryTile, styles.emptyTile]} />
+    );
+  };
   const categoryOptions = useMemo(
     () => [
-      { id: '', label: 'No category', icon: 'x' },
-      ...dropdownOptions,
-      ...(categories.length === 0 && !loading
-        ? [{ id: 'create_new', label: 'Create New Category', icon: 'plus' }]
+      { id: '', name: 'No category', icon: 'x', color: ACCENT },
+      ...categories,
+      ...(categoriesData && categories.length === 0
+        ? [
+            {
+              id: 'create_new',
+              name: 'Create New Category',
+              icon: 'plus',
+              color: ACCENT,
+            },
+          ]
         : []),
     ],
-    [dropdownOptions, categories.length, loading],
+    [categories, categoriesData],
   );
 
   const isValid =
@@ -154,9 +238,13 @@ export default function CreateExpenseTransactionSheet({
     })();
   };
 
-  const formattedDate = `${String(selectedDate.getDate()).padStart(2, '0')}.${String(
-    selectedDate.getMonth() + 1,
-  ).padStart(2, '0')}.${selectedDate.getFullYear()}`;
+  const formattedDate = `${String(selectedDate.getDate()).padStart(
+    2,
+    '0',
+  )}.${String(selectedDate.getMonth() + 1).padStart(
+    2,
+    '0',
+  )}.${selectedDate.getFullYear()}`;
 
   return (
     <FormBottomSheet
@@ -197,36 +285,46 @@ export default function CreateExpenseTransactionSheet({
             </View>
           </View>
 
-          <View style={styles.inlineInputs}>
-            <View style={styles.fieldGroup}>
+          <View>
+            <View style={styles.categoryHeader}>
               <Text style={styles.sectionLabel}>Category</Text>
-              <TouchableOpacity
-                style={styles.categorySquare}
-                onPress={() => setCategoryOpen(true)}
-                activeOpacity={0.8}
-              >
-                {selectedCategory?.icon ? (
-                  <IconSymbol name={selectedCategory.icon} size={22} color="#3b82f6" />
-                ) : (
-                  <X color="#3b82f6" size={22} />
-                )}
-              </TouchableOpacity>
+              {!categoriesData && loading && (
+                <ActivityIndicator size="small" color={ACCENT} />
+              )}
             </View>
-            <View style={styles.fieldGroupWide}>
-              <Text style={styles.sectionLabel}>Date</Text>
-              <TouchableOpacity
-                style={styles.dateInput}
-                onPress={() => setCalendarOpen(true)}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.dateText}>{formattedDate}</Text>
-                <CalendarIcon color="#3b82f6" size={18} />
-              </TouchableOpacity>
+            <View style={styles.categoryGrid}>
+              <View style={styles.categoryRow}>
+                {[0, 1, 2].map(renderCategoryTile)}
+              </View>
+              <View style={styles.categoryRow}>
+                {[3, 4].map(renderCategoryTile)}
+                <CategoryTile
+                  label={moreSelection?.name ?? 'More'}
+                  icon={
+                    moreSelection ? moreSelection.icon || 'tag' : 'ellipsis'
+                  }
+                  color={moreSelection?.color}
+                  selected={!!moreSelection}
+                  opensList
+                  onPress={() => setCategoryOpen(true)}
+                />
+              </View>
             </View>
+          </View>
+          <View>
+            <Text style={styles.sectionLabel}>Date</Text>
+            <TouchableOpacity
+              style={styles.dateInput}
+              onPress={() => setCalendarOpen(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.dateText}>{formattedDate}</Text>
+              <CalendarIcon color={ACCENT} size={18} />
+            </TouchableOpacity>
           </View>
         </View>
 
-        <View style={[styles.inlineRow, { marginTop: 10 }]}>
+        <View style={styles.inlineRow}>
           <Text style={styles.sectionLabel}>Auto categorize</Text>
           <Switch
             value={autoCategorize}
@@ -284,7 +382,7 @@ export default function CreateExpenseTransactionSheet({
               </View>
               <FlatList
                 data={categoryOptions}
-                keyExtractor={item => item.id || item.label}
+                keyExtractor={item => item.id}
                 renderItem={({ item }) => (
                   <TouchableOpacity
                     style={[
@@ -292,6 +390,10 @@ export default function CreateExpenseTransactionSheet({
                       (item.id || '') === (selectedCategoryId || '') &&
                         styles.optionSelected,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: item.id === (selectedCategoryId || ''),
+                    }}
                     onPress={() => {
                       if (item.id === 'create_new') {
                         setCategoryOpen(false);
@@ -305,20 +407,29 @@ export default function CreateExpenseTransactionSheet({
                     activeOpacity={0.7}
                   >
                     <View style={styles.optionContent}>
-                      {item.icon ? (
-                        item.icon === 'plus' ? (
-                          <Plus color="#3b82f6" size={18} />
-                        ) : (
-                          <IconSymbol name={item.icon} size={18} color="#3b82f6" />
-                        )
-                      ) : null}
-                      <Text style={styles.optionText}>{item.label}</Text>
+                      <IconSymbol
+                        name={item.icon || 'tag'}
+                        size={18}
+                        color={item.color || ACCENT}
+                      />
+                      <Text style={styles.optionText}>{item.name}</Text>
                     </View>
                   </TouchableOpacity>
                 )}
-                ItemSeparatorComponent={() => <View style={styles.separator} />}
+                ItemSeparatorComponent={CategoryOptionSeparator}
                 showsVerticalScrollIndicator={false}
               />
+              {categoryError && !categoriesData && !loading && (
+                <TouchableOpacity
+                  style={styles.option}
+                  onPress={() => refetch().catch(() => {})}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.optionText}>
+                    Retry loading categories
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
           </TouchableOpacity>
         </Modal>
@@ -365,27 +476,49 @@ const styles = StyleSheet.create({
   formBlock: {
     gap: 10,
   },
-  inlineInputs: {
+  categoryHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    justifyContent: 'space-between',
   },
-  fieldGroup: {
-    alignItems: 'flex-start',
+  categoryGrid: {
+    gap: 8,
   },
-  fieldGroupWide: {
+  categoryRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  categoryTile: {
     flex: 1,
-  },
-  categorySquare: {
-    width: 56,
-    height: 56,
+    minWidth: 0,
+    minHeight: 62,
+    paddingHorizontal: 6,
+    paddingVertical: 8,
+    gap: 4,
+    borderWidth: 1,
+    borderColor: '#374151',
     borderRadius: 12,
     backgroundColor: '#1f2937',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  emptyTile: {
+    backgroundColor: 'transparent',
+  },
+  tileLabel: {
+    color: '#cbd5e1',
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: '100%',
+  },
+  tileLabelSelected: {
+    color: '#f8fafc',
+  },
+  moreIndicator: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+  },
   dateInput: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -414,7 +547,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 16,
+    marginTop: 10,
   },
   pressWrapper: {
     position: 'relative',

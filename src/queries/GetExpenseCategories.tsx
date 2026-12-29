@@ -10,3 +10,14 @@ export const GETEXPENSECATEGORIES = gql`
     }
   }
 `;
+
+export const GET_EXPENSE_CATEGORIES_BY_USAGE = gql`
+  query GetExpenseCategoriesByUsage {
+    getExpenseCategories(orderByUsage: true) {
+      id
+      name
+      color
+      icon
+    }
+  }
+`;
