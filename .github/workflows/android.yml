@@ -27,7 +27,7 @@ jobs:
 
   build-aab:
     name: Build AAB
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/android-build.yml
     with:
       artifact: aab
