@@ -7,6 +7,9 @@ export const GETARCHIVEDEXPENSES = gql`
       title
       sum
       currency
+      archived
+      monthlyRecurring
+      spendingLimit
     }
   }
 `;

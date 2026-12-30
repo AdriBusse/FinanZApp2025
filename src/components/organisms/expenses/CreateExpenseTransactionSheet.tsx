@@ -100,6 +100,7 @@ export default function CreateExpenseTransactionSheet({
 }) {
   const navigation = useNavigation<any>();
   const [amount, setAmount] = useState('');
+  const [amountFocused, setAmountFocused] = useState(false);
   const [describtion, setDescribtion] = useState('');
   const [titleFocused, setTitleFocused] = useState(false);
   const [debouncedTitlePrefix, setDebouncedTitlePrefix] = useState('');
@@ -168,6 +169,7 @@ export default function CreateExpenseTransactionSheet({
   useEffect(() => {
     if (!open) {
       setAmount('');
+      setAmountFocused(false);
       setDescribtion('');
       setTitleFocused(false);
       setDebouncedTitlePrefix('');
@@ -195,23 +197,48 @@ export default function CreateExpenseTransactionSheet({
     selectedCategoryIndex >= SHORTCUT_COUNT
       ? categories[selectedCategoryIndex]
       : undefined;
+  const openCreateCategory = () => {
+    setCategoryOpen(false);
+    onClose();
+    navigation.navigate('CreateCategory');
+  };
   const renderCategoryTile = (index: number) => {
     const category = categories[index];
-    return category ? (
-      <CategoryTile
-        key={category.id}
-        label={category.name}
-        icon={category.icon || 'tag'}
-        color={category.color}
-        selected={category.id === selectedCategoryId}
-        onPress={() =>
-          setSelectedCategoryId(
-            category.id === selectedCategoryId ? null : category.id,
-          )
-        }
-      />
-    ) : (
-      <View key={index} style={[styles.categoryTile, styles.emptyTile]} />
+    if (category) {
+      return (
+        <CategoryTile
+          key={category.id}
+          label={category.name}
+          icon={category.icon || 'tag'}
+          color={category.color}
+          selected={category.id === selectedCategoryId}
+          onPress={() =>
+            setSelectedCategoryId(
+              category.id === selectedCategoryId ? null : category.id,
+            )
+          }
+        />
+      );
+    }
+    if (!categoriesData) {
+      return (
+        <View
+          key={`empty-${index}`}
+          style={[styles.categoryTile, styles.emptyTile]}
+        />
+      );
+    }
+    return (
+      <TouchableOpacity
+        key={`empty-${index}`}
+        style={[styles.categoryTile, styles.emptyTile]}
+        accessibilityRole="button"
+        accessibilityLabel="Create category"
+        activeOpacity={0.8}
+        onPress={openCreateCategory}
+      >
+        <IconSymbol name="plus" size={22} color="#94a3b8" />
+      </TouchableOpacity>
     );
   };
   const categoryOptions = useMemo(
@@ -284,27 +311,39 @@ export default function CreateExpenseTransactionSheet({
       title="New Transaction"
       submitDisabled={!isValid || submitting}
       heightPercent={0.85}
+      contentPaddingBottom={4}
+      footerMarginTop={4}
       onSubmit={handleSubmit}
     >
       <View style={styles.sheetContent}>
-        <Text style={styles.amountLabel}>Amount</Text>
-        <View style={styles.amountRow}>
-          <Text style={styles.amountCurrency}>{currency || '€'}</Text>
-          <TextInput
-            ref={amountInputRef}
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="numeric"
-            placeholder="0.00"
-            placeholderTextColor="#6b7280"
-            style={styles.amountInput}
-          />
+        <View>
+          <Text style={styles.amountLabel}>Amount</Text>
+          <View
+            testID="amount-input-container"
+            style={[styles.amountRow, amountFocused && styles.inputFocused]}
+          >
+            <Text style={styles.amountCurrency}>{currency || '€'}</Text>
+            <TextInput
+              ref={amountInputRef}
+              value={amount}
+              onChangeText={setAmount}
+              onFocus={() => setAmountFocused(true)}
+              onBlur={() => setAmountFocused(false)}
+              keyboardType="numeric"
+              placeholder="0.00"
+              placeholderTextColor="#6b7280"
+              style={styles.amountInput}
+            />
+          </View>
         </View>
 
         <View style={styles.formBlock}>
           <View>
             <Text style={styles.sectionLabel}>Title</Text>
-            <View style={styles.titleRow}>
+            <View
+              testID="title-input-container"
+              style={[styles.titleRow, titleFocused && styles.inputFocused]}
+            >
               <TextInput
                 value={describtion}
                 onChangeText={setDescribtion}
@@ -450,9 +489,7 @@ export default function CreateExpenseTransactionSheet({
                     }}
                     onPress={() => {
                       if (item.id === 'create_new') {
-                        setCategoryOpen(false);
-                        onClose();
-                        navigation.navigate('CreateCategory');
+                        openCreateCategory();
                         return;
                       }
                       setSelectedCategoryId(item.id || null);
@@ -512,6 +549,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#1f2937',
     borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
@@ -557,6 +596,7 @@ const styles = StyleSheet.create({
   },
   emptyTile: {
     backgroundColor: 'transparent',
+    borderStyle: 'dashed',
   },
   tileLabel: {
     color: '#cbd5e1',
@@ -589,8 +629,14 @@ const styles = StyleSheet.create({
   titleRow: {
     backgroundColor: '#1f2937',
     borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
     paddingHorizontal: 12,
     paddingVertical: 6,
+  },
+  inputFocused: {
+    borderColor: '#60a5fa',
+    boxShadow: '0 0 10px 1px rgba(59, 130, 246, 0.55)',
   },
   titleInput: {
     color: '#f8fafc',

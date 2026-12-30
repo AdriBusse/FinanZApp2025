@@ -9,6 +9,8 @@ export const GETEXPENSE = gql`
       createdAt
       currency
       archived
+      monthlyRecurring
+      spendingLimit
       transactions {
         id
         describtion

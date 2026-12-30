@@ -15,9 +15,13 @@ import { useNavigation } from '@react-navigation/native';
 import { useSavingsUIStore } from '../store/savingsUI';
 import FABSpeedDial from '../components/FABSpeedDial';
 import FormBottomSheet from '../components/FormBottomSheet';
-import { Info, Trash2 } from 'lucide-react-native';
+import { Info } from 'lucide-react-native';
 import ScreenWrapper from '../components/layout/ScreenWrapper';
 import InfoModal from '../components/atoms/InfoModal';
+import {
+  RowContextMenuButton,
+  SwipeableDeleteRow,
+} from '../components/molecules/SwipeableDeleteRow';
 import IncludedSavingsTotal, {
   SavingDepotSummary,
 } from '../components/organisms/savings/IncludedSavingsTotal';
@@ -210,87 +214,91 @@ export default function SavingsList() {
               const isPending = pendingCreateIds.has(item.id);
               const isDeleting = pendingDeleteIds.has(item.id);
               const isBlocked = isPending || isDeleting;
+              const confirmDeleteDepot = () => {
+                Alert.alert(
+                  'Delete Depot',
+                  `Are you sure you want to delete "${item.name}"?`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: async () => {
+                        setPendingDeletes(prev => ({
+                          ...prev,
+                          [item.id]: true,
+                        }));
+                        try {
+                          await deleteSavingDepot(item.id);
+                        } catch {
+                          setPendingDeletes(prev => {
+                            const next = { ...prev };
+                            delete next[item.id];
+                            return next;
+                          });
+                        }
+                      },
+                    },
+                  ],
+                );
+              };
               return (
-                <TouchableOpacity
-                  style={[
-                    styles.depotItem,
-                    isBlocked ? styles.loadingItem : null,
-                  ]}
-                  onPress={() => {
-                    if (isBlocked) {
-                      Alert.alert(
-                        'Please wait',
-                        'This depot is still syncing. Try again in a moment.',
-                      );
-                      return;
-                    }
-                    navigation.navigate('SavingTransactions', {
-                      depotId: item.id,
-                    });
-                  }}
+                <SwipeableDeleteRow
+                  onDelete={confirmDeleteDepot}
+                  disabled={isBlocked}
+                  containerStyle={styles.swipeContainer}
+                  deleteAccessibilityLabel="Delete depot"
                 >
-                  <View>
-                    <Text style={styles.depotName}>{item.name}</Text>
-                    <Text
-                      style={[
-                        styles.depotSub,
-                        { color: (item.sum ?? 0) >= 0 ? '#16a34a' : '#ef4444' },
-                      ]}
-                    >
-                      {`Total: ${(item.sum ?? 0).toLocaleString()}${
-                        item.currency ? ` ${item.currency}` : ''
-                      }`}
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    {isBlocked ? (
-                      <ActivityIndicator
-                        size="small"
-                        color="#60a5fa"
-                        style={{ marginLeft: 12 }}
-                      />
-                    ) : (
-                      <TouchableOpacity
-                        accessibilityLabel="Delete depot"
-                        onPress={() => {
-                          Alert.alert(
-                            'Delete Depot',
-                            `Are you sure you want to delete "${item.name}"?`,
-                            [
-                              { text: 'Cancel', style: 'cancel' },
-                              {
-                                text: 'Delete',
-                                style: 'destructive',
-                                onPress: async () => {
-                                  setPendingDeletes(prev => ({
-                                    ...prev,
-                                    [item.id]: true,
-                                  }));
-                                  try {
-                                    await deleteSavingDepot(item.id);
-                                  } catch {
-                                    setPendingDeletes(prev => {
-                                      const next = { ...prev };
-                                      delete next[item.id];
-                                      return next;
-                                    });
-                                  }
-                                },
-                              },
-                            ],
-                          );
-                        }}
-                        style={{ marginLeft: 12, padding: 6 }}
+                  <TouchableOpacity
+                    style={[
+                      styles.depotItem,
+                      isBlocked ? styles.loadingItem : null,
+                    ]}
+                    onPress={() => {
+                      if (isBlocked) {
+                        Alert.alert(
+                          'Please wait',
+                          'This depot is still syncing. Try again in a moment.',
+                        );
+                        return;
+                      }
+                      navigation.navigate('SavingTransactions', {
+                        depotId: item.id,
+                      });
+                    }}
+                  >
+                    <View>
+                      <Text style={styles.depotName}>{item.name}</Text>
+                      <Text
+                        style={[
+                          styles.depotSub,
+                          {
+                            color: (item.sum ?? 0) >= 0 ? '#16a34a' : '#ef4444',
+                          },
+                        ]}
                       >
-                        <Trash2
-                          color="#ef4444"
-                          size={20}
-                          style={{ opacity: 0.8 }}
+                        {`Total: ${(item.sum ?? 0).toLocaleString()}${
+                          item.currency ? ` ${item.currency}` : ''
+                        }`}
+                      </Text>
+                    </View>
+                    <View style={styles.rowRight}>
+                      {isBlocked ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#60a5fa"
+                          style={styles.trailingControl}
                         />
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </TouchableOpacity>
+                      ) : (
+                        <RowContextMenuButton
+                          onDelete={confirmDeleteDepot}
+                          accessibilityLabel="Depot options"
+                          style={styles.trailingControl}
+                        />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </SwipeableDeleteRow>
               );
             }}
           />
@@ -426,6 +434,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: 16, backgroundColor: '#0e0f14' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 24, fontWeight: '700', color: '#fff', marginBottom: 16 },
+  swipeContainer: { borderRadius: 12 },
   depotItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -434,6 +443,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e212b',
     borderRadius: 12,
   },
+  rowRight: { flexDirection: 'row', alignItems: 'center' },
+  trailingControl: { marginLeft: 8 },
   sep: { height: 12 },
   depotName: { color: '#fff', fontSize: 16, fontWeight: '700' },
   depotSub: { color: '#94a3b8', marginTop: 4 },

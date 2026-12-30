@@ -9,29 +9,40 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { Trash2, Edit, Info } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft, Edit, Info, Plus } from 'lucide-react-native';
 import ScreenWrapper from '../components/layout/ScreenWrapper';
-import FABSpeedDial from '../components/FABSpeedDial';
 import { useExpenses } from '../hooks/useExpenses';
 import InfoModal from '../components/atoms/InfoModal';
 import IconSymbol from '../components/atoms/IconSymbol';
+import RoundedButton from '../components/atoms/RoundedButton';
+import FloatingActionButton from '../components/atoms/FloatingActionButton';
+import {
+  RowContextMenuButton,
+  SwipeableDeleteRow,
+} from '../components/molecules/SwipeableDeleteRow';
+
+const DEFAULT_ACCENT = '#3b82f6';
+const EMPTY_CATEGORIES: any[] = [];
+
+function resolveAccentColor(color?: string | null) {
+  return color && /^#[0-9a-f]{6}$/i.test(color) ? color : DEFAULT_ACCENT;
+}
 
 export default function Categories() {
   const navigation = useNavigation<any>();
-  const [isSpeedDialOpen, setIsSpeedDialOpen] = useState(false);
+  const insets = useSafeAreaInsets();
   const { categoriesQuery, deleteCategory } = useExpenses({
     includeList: false,
     includeCategories: true,
   });
-  const {
-    data: categoriesData,
-    loading,
-    error,
-    refetch,
-  } = categoriesQuery;
-  const categories = categoriesData?.getExpenseCategories || [];
+  const { data: categoriesData, loading, error, refetch } = categoriesQuery;
+  const categories = categoriesData?.getExpenseCategories ?? EMPTY_CATEGORIES;
   const [infoOpen, setInfoOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingDeletes, setPendingDeletes] = useState<Record<string, true>>(
+    {},
+  );
 
   useEffect(() => {
     void refetch();
@@ -46,16 +57,7 @@ export default function Categories() {
     }
   }, [refetch]);
 
-  // Auto-close FAB when navigating away
-  useEffect(() => {
-    const unsub = navigation.addListener('blur', () =>
-      setIsSpeedDialOpen(false),
-    );
-    return unsub;
-  }, [navigation]);
-
   const handleCreateCategory = () => {
-    setIsSpeedDialOpen(false);
     navigation.navigate('CreateCategory');
   };
 
@@ -63,7 +65,7 @@ export default function Categories() {
     navigation.navigate('CreateCategory', { category });
   };
 
-  const handleDeleteCategory = async (category: any) => {
+  const handleDeleteCategory = (category: any) => {
     Alert.alert(
       'Delete Category',
       `Are you sure you want to delete "${category.name}"? This action cannot be undone.`,
@@ -73,16 +75,21 @@ export default function Categories() {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
+            setPendingDeletes(prev => ({ ...prev, [category.id]: true }));
             try {
               await deleteCategory(category.id);
-
-              Alert.alert('Success', 'Category deleted successfully!');
-            } catch (error) {
-              console.error('Error deleting category:', error);
+            } catch (err) {
+              console.error('Error deleting category:', err);
               Alert.alert(
                 'Error',
                 'Failed to delete category. Please try again.',
               );
+            } finally {
+              setPendingDeletes(prev => {
+                const next = { ...prev };
+                delete next[category.id];
+                return next;
+              });
             }
           },
         },
@@ -90,103 +97,114 @@ export default function Categories() {
     );
   };
 
-  const renderCategory = ({ item }: { item: any }) => (
-    <View
-      style={[
-        styles.categoryItem,
-        item.color && { borderColor: item.color, borderWidth: 2 },
-      ]}
-    >
-      <View style={styles.categoryContent}>
-        {item.icon && (
-          <View style={styles.categoryIcon}>
-            <IconSymbol name={item.icon} size={20} color={item.color || '#f8fafc'} />
-          </View>
-        )}
-        <View style={styles.categoryInfo}>
-          <Text style={styles.categoryName}>{item.name}</Text>
-        </View>
-      </View>
-      <View style={styles.categoryActions}>
+  const renderCategory = ({ item }: { item: any }) => {
+    const accent = resolveAccentColor(item.color);
+    const isDeleting = !!pendingDeletes[item.id];
+
+    return (
+      <SwipeableDeleteRow
+        onDelete={() => handleDeleteCategory(item)}
+        disabled={isDeleting}
+        containerStyle={styles.swipeContainer}
+        deleteAccessibilityLabel="Delete category"
+      >
         <TouchableOpacity
-          style={styles.actionButton}
+          style={[styles.categoryItem, isDeleting && styles.loadingItem]}
           onPress={() => handleEditCategory(item)}
+          disabled={isDeleting}
           activeOpacity={0.7}
         >
-          <Edit color="#3b82f6" size={20} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => handleDeleteCategory(item)}
-          activeOpacity={0.7}
-        >
-          <Trash2 color="#ef4444" size={20} style={{ opacity: 0.8 }} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-
-  if (loading) {
-    return (
-      <ScreenWrapper>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#2e7d32" />
-          <Text style={styles.loadingText}>Loading categories...</Text>
-        </View>
-      </ScreenWrapper>
-    );
-  }
-
-  if (error) {
-    return (
-      <ScreenWrapper>
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>
-            Error: {error?.message || 'Failed to load categories'}
-          </Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={refetch}
+          <View
+            style={[
+              styles.iconBadge,
+              {
+                backgroundColor: `${accent}22`,
+                borderColor: `${accent}55`,
+              },
+            ]}
           >
-            <Text style={styles.retryButtonText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      </ScreenWrapper>
+            <IconSymbol name={item.icon || 'tag'} size={20} color={accent} />
+          </View>
+          <View style={styles.categoryInfo}>
+            <Text style={styles.categoryName} numberOfLines={1}>
+              {item.name}
+            </Text>
+          </View>
+          {isDeleting ? (
+            <ActivityIndicator
+              size="small"
+              color="#60a5fa"
+              style={styles.trailingControl}
+            />
+          ) : (
+            <RowContextMenuButton
+              onDelete={() => handleDeleteCategory(item)}
+              extraActions={[
+                {
+                  label: 'Edit',
+                  icon: <Edit color="#60a5fa" size={16} />,
+                  onPress: () => handleEditCategory(item),
+                },
+              ]}
+              accessibilityLabel="Category options"
+              style={styles.trailingControl}
+            />
+          )}
+        </TouchableOpacity>
+      </SwipeableDeleteRow>
     );
-  }
+  };
+
+  const isInitialLoading = !categoriesData && loading;
 
   return (
     <ScreenWrapper scrollable={false}>
       <View style={styles.container}>
         <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Text style={styles.headerAction}>{'‹'}</Text>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            accessibilityLabel="Back"
+            style={styles.backBtn}
+            activeOpacity={0.7}
+          >
+            <ArrowLeft color="#cbd5e1" size={20} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Categories</Text>
+          <View style={styles.headerCenter}>
+            <Text style={styles.title}>Categories</Text>
+            {categories.length > 0 && (
+              <Text style={styles.titleMeta}>
+                {categories.length}{' '}
+                {categories.length === 1 ? 'category' : 'categories'}
+              </Text>
+            )}
+          </View>
           <TouchableOpacity
             onPress={() => setInfoOpen(true)}
             accessibilityLabel="About categories"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.7}
           >
             <Info color="#94a3b8" size={20} />
           </TouchableOpacity>
         </View>
 
-        {categories.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>📂</Text>
-            <Text style={styles.emptyTitle}>No Categories</Text>
-            <Text style={styles.emptySubtitle}>
-              Create your first category to organize your expenses
+        {isInitialLoading ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color="#60a5fa" />
+            <Text style={styles.loadingText}>Loading categories...</Text>
+          </View>
+        ) : error && !categoriesData ? (
+          <View style={styles.center}>
+            <Text style={styles.errorText}>
+              {error?.message || 'Failed to load categories'}
             </Text>
-            <TouchableOpacity
-              onPress={() => setInfoOpen(true)}
-              activeOpacity={0.7}
-            >
-              <Text style={{ color: '#93c5fd', fontWeight: '700' }}>
-                What is this?
-              </Text>
-            </TouchableOpacity>
+            <RoundedButton
+              title="Retry"
+              onPress={() => {
+                void refetch();
+              }}
+              style={styles.emptyCta}
+            />
           </View>
         ) : (
           <FlatList
@@ -197,24 +215,47 @@ export default function Categories() {
             showsVerticalScrollIndicator={false}
             refreshing={refreshing}
             onRefresh={handleRefresh}
+            ListEmptyComponent={
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyTitle}>No categories yet</Text>
+                <Text style={styles.emptySub}>
+                  Create your first category to organize your expenses and see
+                  spending breakdowns.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => setInfoOpen(true)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.infoLink}>What is this?</Text>
+                </TouchableOpacity>
+                <RoundedButton
+                  title="Create Category"
+                  onPress={handleCreateCategory}
+                  fullWidth
+                  style={styles.emptyCta}
+                />
+              </View>
+            }
           />
         )}
 
-        <FABSpeedDial
-          isOpen={isSpeedDialOpen}
-          onToggle={() => setIsSpeedDialOpen(v => !v)}
-          position="right"
-          actions={[
-            {
-              label: 'Create Category',
-              onPress: handleCreateCategory,
-            },
-          ]}
-        />
+        <View
+          pointerEvents="box-none"
+          style={[styles.fabWrap, { bottom: 16 + (insets.bottom || 0) }]}
+        >
+          <FloatingActionButton
+            onPress={handleCreateCategory}
+            color="#22c55e"
+            accessibilityLabel="Create category"
+          >
+            <Plus color="#ffffff" size={24} />
+          </FloatingActionButton>
+        </View>
+
         <InfoModal
           visible={infoOpen}
           title="Categories"
-          content="Categories help you organize expense transactions. Assign a category (e.g., Food, Transport) to analyze spending by type. You can edit name, icon and color to fit your workflow."
+          content="Categories help you organize expense transactions. Assign a category (e.g., Food, Transport) to analyze spending by type. Tap any category to edit it, or swipe left to delete."
           onClose={() => setInfoOpen(false)}
         />
       </View>
@@ -226,128 +267,119 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 16,
-    paddingTop: 20,
     backgroundColor: '#0e0f14',
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 24,
+    marginBottom: 16,
   },
-  headerAction: {
-    color: '#cbd5e1',
-    fontSize: 24,
-    padding: 4,
+  backBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(148,163,184,0.15)',
   },
-  headerTitle: {
+  headerCenter: {
+    alignItems: 'center',
+  },
+  title: {
     color: '#fff',
-    fontSize: 18,
-    fontWeight: '700',
+    fontSize: 20,
+    fontWeight: '800',
   },
-  headerSpacer: {
-    width: 24,
+  titleMeta: {
+    color: '#94a3b8',
+    fontSize: 12,
+    marginTop: 2,
   },
-  loadingContainer: {
+  center: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    padding: 24,
   },
   loadingText: {
-    color: '#cbd5e1',
-    fontSize: 16,
+    color: '#94a3b8',
+    fontSize: 14,
     marginTop: 12,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
   },
   errorText: {
     color: '#ef4444',
-    fontSize: 16,
+    fontSize: 15,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 12,
   },
-  retryButton: {
-    backgroundColor: '#2e7d32',
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-  },
-  retryButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  emptyWrap: {
     alignItems: 'center',
-    padding: 40,
-  },
-  emptyIcon: {
-    fontSize: 64,
-    marginBottom: 16,
+    justifyContent: 'center',
+    marginTop: 48,
+    paddingHorizontal: 12,
   },
   emptyTitle: {
-    color: '#f8fafc',
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 8,
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '800',
   },
-  emptySubtitle: {
+  emptySub: {
     color: '#94a3b8',
-    fontSize: 16,
+    marginTop: 6,
+    marginBottom: 12,
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 20,
+  },
+  infoLink: {
+    color: '#93c5fd',
+    fontWeight: '700',
+  },
+  emptyCta: {
+    marginTop: 14,
   },
   listContent: {
-    paddingBottom: 160,
+    paddingBottom: 120,
+  },
+  swipeContainer: {
+    borderRadius: 12,
+    marginBottom: 10,
   },
   categoryItem: {
-    backgroundColor: '#1e212b',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#374151',
-  },
-  categoryContent: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#1e212b',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
+    padding: 12,
   },
-  categoryIcon: {
-    marginRight: 12,
+  loadingItem: {
+    opacity: 0.7,
+  },
+  iconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    marginRight: 12,
   },
   categoryInfo: {
     flex: 1,
+    paddingRight: 8,
   },
   categoryName: {
     color: '#f8fafc',
     fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 4,
+    fontWeight: '700',
   },
-  categoryId: {
-    color: '#94a3b8',
-    fontSize: 12,
+  trailingControl: {
+    marginLeft: 6,
   },
-  categoryColor: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    marginLeft: 12,
-  },
-  categoryActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginTop: 12,
-  },
-  actionButton: {
-    marginLeft: 16,
+  fabWrap: {
+    position: 'absolute',
+    right: 16,
   },
 });

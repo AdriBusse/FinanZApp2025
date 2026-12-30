@@ -11,6 +11,8 @@ interface FormBottomSheetProps {
   onSubmit: () => void | Promise<void>;
   submitDisabled?: boolean;
   heightPercent?: number;
+  contentPaddingBottom?: number;
+  footerMarginTop?: number;
   afterSubmit?: ReactNode;
 }
 
@@ -23,6 +25,8 @@ export default function FormBottomSheet({
   onSubmit,
   submitDisabled,
   heightPercent = 0.6,
+  contentPaddingBottom,
+  footerMarginTop,
   afterSubmit,
 }: FormBottomSheetProps) {
   return (
@@ -30,6 +34,7 @@ export default function FormBottomSheet({
       visible={visible}
       onClose={onClose}
       heightPercent={heightPercent}
+      contentPaddingBottom={contentPaddingBottom}
     >
       <View style={styles.header}>
         <Text style={styles.modalTitle}>{title}</Text>
@@ -40,7 +45,12 @@ export default function FormBottomSheet({
 
       <View style={styles.content}>{children}</View>
 
-      <View style={styles.footer}>
+      <View
+        style={[
+          styles.footer,
+          footerMarginTop !== undefined && { marginTop: footerMarginTop },
+        ]}
+      >
         <TouchableOpacity
           style={[
             styles.submitButton,

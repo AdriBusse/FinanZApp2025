@@ -15,6 +15,7 @@ interface BottomSheetModalProps {
   visible: boolean;
   onClose: () => void;
   heightPercent?: number; // 0..1, default 0.6
+  contentPaddingBottom?: number;
   children: ReactNode;
 }
 
@@ -22,6 +23,7 @@ export default function BottomSheetModal({
   visible,
   onClose,
   heightPercent = 0.6,
+  contentPaddingBottom,
   children,
 }: BottomSheetModalProps) {
   const insets = useSafeAreaInsets();
@@ -90,7 +92,10 @@ export default function BottomSheetModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.contentContainer,
-              { paddingBottom: 32 + (insets.bottom || 0) },
+              {
+                paddingBottom:
+                  contentPaddingBottom ?? 32 + (insets.bottom || 0),
+              },
             ]}
             nestedScrollEnabled={true}
           >

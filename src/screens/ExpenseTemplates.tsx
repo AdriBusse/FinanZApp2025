@@ -8,7 +8,7 @@ import {
   Alert,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { ArrowLeft, Edit, Trash2, Plus, Info } from 'lucide-react-native';
+import { ArrowLeft, Plus, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ScreenWrapper from '../components/layout/ScreenWrapper';
 import FormBottomSheet, {
@@ -19,6 +19,10 @@ import Dropdown from '../components/atoms/Dropdown';
 import RoundedButton from '../components/atoms/RoundedButton';
 import FloatingActionButton from '../components/atoms/FloatingActionButton';
 import InfoModal from '../components/atoms/InfoModal';
+import {
+  RowContextMenuButton,
+  SwipeableDeleteRow,
+} from '../components/molecules/SwipeableDeleteRow';
 import { useExpenses } from '../hooks/useExpenses';
 
 interface TemplateItem {
@@ -151,45 +155,47 @@ export default function ExpenseTemplates() {
               />
             </View>
           )}
-          renderItem={({ item }) => (
-            <View style={styles.itemRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemTitle}>{item.describtion}</Text>
-                <Text style={styles.itemSub}>
-                  {`${Math.round(item.amount).toLocaleString()}`}
-                  {item.category ? ` • ${item.category.name}` : ''}
-                </Text>
-              </View>
-              <View style={{ flexDirection: 'row' }}>
+          renderItem={({ item }) => {
+            const confirmDeleteTemplate = () => {
+              Alert.alert('Delete Template', 'Are you sure?', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete',
+                  style: 'destructive',
+                  onPress: async () => {
+                    await deleteTemplate(item.id);
+                    await load();
+                  },
+                },
+              ]);
+            };
+            return (
+              <SwipeableDeleteRow
+                onDelete={confirmDeleteTemplate}
+                containerStyle={styles.swipeContainer}
+                deleteAccessibilityLabel="Delete template"
+              >
                 <TouchableOpacity
-                  style={styles.iconBtn}
+                  style={styles.itemRow}
                   onPress={() => setEditOpen(item)}
-                  accessibilityLabel="Edit template"
+                  activeOpacity={0.7}
                 >
-                  <Edit color="#3b82f6" size={20} />
+                  <View style={styles.itemContent}>
+                    <Text style={styles.itemTitle}>{item.describtion}</Text>
+                    <Text style={styles.itemSub}>
+                      {`${Math.round(item.amount).toLocaleString()}`}
+                      {item.category ? ` • ${item.category.name}` : ''}
+                    </Text>
+                  </View>
+                  <RowContextMenuButton
+                    onDelete={confirmDeleteTemplate}
+                    accessibilityLabel="Template options"
+                    style={styles.trailingControl}
+                  />
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.iconBtn, { marginLeft: 8 }]}
-                  onPress={() => {
-                    Alert.alert('Delete Template', 'Are you sure?', [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Delete',
-                        style: 'destructive',
-                        onPress: async () => {
-                          await deleteTemplate(item.id);
-                          await load();
-                        },
-                      },
-                    ]);
-                  }}
-                  accessibilityLabel="Delete template"
-                >
-                  <Trash2 color="#ef4444" size={20} style={{ opacity: 0.8 }} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
+              </SwipeableDeleteRow>
+            );
+          }}
         />
 
         {/* Floating action button for creating new templates */}
@@ -338,7 +344,7 @@ function TemplateFormSheet({
       }}
     >
       <View style={{ paddingBottom: 16 }}>
-        <Text style={commonFormStyles.modalLabel}>Describtion</Text>
+        <Text style={commonFormStyles.modalLabel}>Description</Text>
         <Input
           value={describtion}
           onChangeText={setDescribtion}
@@ -383,6 +389,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(148,163,184,0.15)',
   },
   title: { color: '#fff', fontSize: 20, fontWeight: '800' },
+  swipeContainer: { borderRadius: 12 },
   itemRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -391,23 +398,10 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
   },
+  itemContent: { flex: 1 },
+  trailingControl: { marginLeft: 8 },
   itemTitle: { color: '#f8fafc', fontSize: 16, fontWeight: '700' },
   itemSub: { color: '#94a3b8', marginTop: 2 },
-  iconBtn: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: 'rgba(148,163,184,0.08)',
-  },
-  itemBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: 'rgba(37,99,235,0.15)',
-    borderWidth: 1,
-    borderColor: '#2563eb',
-    borderRadius: 8,
-    marginLeft: 8,
-  },
-  itemBtnText: { color: '#93c5fd', fontWeight: '700' },
   emptyWrap: { alignItems: 'center', justifyContent: 'center', marginTop: 48 },
   emptyTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
   emptySub: {

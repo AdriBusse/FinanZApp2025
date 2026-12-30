@@ -1,6 +1,15 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import Report from '../src/screens/Report';
+import ExpenseCategoryPieChart from '../src/components/organisms/expenses/ExpenseCategoryPieChart';
+import ExpenseBarChart from '../src/components/organisms/expenses/ExpenseBarChart';
+
+jest.mock('react-native-gifted-charts', () => {
+  const ReactLib = require('react');
+  return {
+    BarChart: (props: any) => ReactLib.createElement('BarChart', props),
+  };
+});
 
 // Mock useExpenses hook
 jest.mock('../src/hooks/useExpenses', () => ({
@@ -45,11 +54,15 @@ jest.mock('../src/hooks/useExpenses', () => ({
       data: undefined,
       loading: false,
     },
+    categoriesQuery: {
+      data: { getExpenseCategories: [] },
+      loading: false,
+    },
   }),
 }));
 
 describe('Report Screen', () => {
-  test('renders default newest expense title and donut chart view', () => {
+  test('renders default newest expense title and shared pie and bar charts', () => {
     let component: ReactTestRenderer.ReactTestRenderer;
     ReactTestRenderer.act(() => {
       component = ReactTestRenderer.create(<Report />);
@@ -65,8 +78,22 @@ describe('Report Screen', () => {
     // Check title of default selected expense (newest one: July Spending)
     expect(textContents.some(t => t.includes('July Spending'))).toBe(true);
 
-    // Check category names in breakdown
+    // Check shared pie chart is rendered with category names
+    expect(root.findAllByType(ExpenseCategoryPieChart)).toHaveLength(1);
     expect(textContents.some(t => t.includes('Grocery'))).toBe(true);
     expect(textContents.some(t => t.includes('Restaurants'))).toBe(true);
+
+    // Switching to bar view renders shared ExpenseBarChart with daily bars
+    ReactTestRenderer.act(() => {
+      root.findByProps({ testID: 'report-toggle-histogram' }).props.onPress();
+    });
+    const barChart = root.findByType(ExpenseBarChart);
+    expect(barChart.props.currency).toBe('EUR');
+    expect(barChart.props.items.map((item: any) => item.label)).toEqual([
+      '05.07',
+      '10.07',
+    ]);
+
+    ReactTestRenderer.act(() => component!.unmount());
   });
 });

@@ -4,61 +4,62 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
   Modal,
   FlatList,
   ActivityIndicator,
 } from 'react-native';
-import Svg, { Circle, G, Text as SvgText } from 'react-native-svg';
 import {
   PieChart,
   BarChart2,
   ChevronDown,
   Check,
   ShoppingBag,
-  Tag,
 } from 'lucide-react-native';
 import ScreenWrapper from '../components/layout/ScreenWrapper';
+import IconSymbol from '../components/atoms/IconSymbol';
+import ExpenseCategoryPieChart, {
+  ExpensePieSlice,
+} from '../components/organisms/expenses/ExpenseCategoryPieChart';
+import ExpenseBarChart, {
+  ExpenseBarChartItem,
+} from '../components/organisms/expenses/ExpenseBarChart';
 import { useExpenses } from '../hooks/useExpenses';
 
-// Palette for categories
+const EMPTY_CATEGORIES: any[] = [];
+
+// Palette for categories (consistent with ExpenseStats)
 const CATEGORY_PALETTE = [
-  '#2dd4bf', // teal / turquoise
-  '#3b82f6', // blue
-  '#f97316', // orange
-  '#a855f7', // purple
-  '#ec4899', // pink
-  '#eab308', // yellow
-  '#10b981', // emerald
-  '#06b6d4', // cyan
-  '#8b5cf6', // violet
-  '#64748b', // slate/gray fallback
+  '#2e7d32',
+  '#10b981',
+  '#06b6d4',
+  '#0ea5e9',
+  '#6366f1',
+  '#a78bfa',
+  '#f59e0b',
+  '#ef4444',
+  '#f472b6',
+  '#22c55e',
 ];
 
-function formatAmount(val: number): string {
+function formatNumber(val: number): string {
   if (typeof val !== 'number' || isNaN(val)) return '0';
   return val.toLocaleString();
-}
-
-function formatDateLabel(dateStr: string): string {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short' });
 }
 
 export default function Report() {
   const [selectedExpenseId, setSelectedExpenseId] = useState<string | null>(
     null,
   );
-  const { expensesQuery, expenseQuery } = useExpenses({
+  const { expensesQuery, expenseQuery, categoriesQuery } = useExpenses({
     expenseId: selectedExpenseId ?? undefined,
+    includeCategories: true,
   });
   const rawExpenses = useMemo(
     () => (expensesQuery.data as any)?.getExpenses ?? [],
     [expensesQuery.data],
   );
-  const loading = Boolean(expensesQuery?.loading || expenseQuery?.loading);
+  const categories =
+    (categoriesQuery?.data as any)?.getExpenseCategories ?? EMPTY_CATEGORIES;
 
   // Sort expenses newest first
   const expenses = useMemo(() => {
@@ -86,16 +87,26 @@ export default function Report() {
       ? selectedExpenseDetail
       : selectedExpenseSummary;
 
+  const loading =
+    !selectedExpense &&
+    Boolean(expensesQuery?.loading || expenseQuery?.loading);
+
   // View state: 'donut' (round diagram) | 'histogram' (daily bar chart)
   const [chartType, setChartType] = useState<'donut' | 'histogram'>('donut');
+  const [selectedSlice, setSelectedSlice] = useState<number | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    setSelectedSlice(null);
+  }, [selectedExpenseId]);
 
   // Transactions of selected expense
   const transactions = useMemo(() => {
     return selectedExpense?.transactions || [];
   }, [selectedExpense]);
 
-  const currency = selectedExpense?.currency || 'EUR';
+  const currency = selectedExpense?.currency?.trim() || '€';
+  const formatAmount = (value: number) => `${formatNumber(value)} ${currency}`;
 
   // Total spent sum
   const totalSpent = useMemo(() => {
@@ -105,16 +116,33 @@ export default function Report() {
     );
   }, [transactions]);
 
-  // Category breakdown slices
+  // Category breakdown slices (matching ExpenseStats)
   const categorySlices = useMemo(() => {
     if (!transactions.length) return [];
 
-    const map = new Map<string, { name: string; sum: number }>();
+    const map = new Map<
+      string,
+      { id: string; name: string; sum: number; color?: string; icon?: string }
+    >();
     for (const t of transactions) {
-      const catName = t.category?.name || 'Uncategorized';
-      const current = map.get(catName) || { name: catName, sum: 0 };
+      const catId =
+        (t.categoryId as string | undefined) ||
+        (t.category?.id as string | undefined) ||
+        'uncategorized';
+      const cat = categories.find((c: any) => c.id === catId);
+      const catName =
+        cat?.name ||
+        t.category?.name ||
+        (catId === 'uncategorized' ? 'Uncategorized' : 'Category');
+      const current = map.get(catId) || {
+        id: catId,
+        name: catName,
+        sum: 0,
+        color: cat?.color,
+        icon: cat?.icon,
+      };
       current.sum += Number(t.amount || 0);
-      map.set(catName, current);
+      map.set(catId, current);
     }
 
     const list = Array.from(map.values())
@@ -123,168 +151,49 @@ export default function Report() {
 
     return list.map((item, idx) => {
       const percentage = totalSpent > 0 ? (item.sum / totalSpent) * 100 : 0;
-      const color = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
+      const color =
+        item.color || CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
       return {
         ...item,
         percentage,
         color,
       };
     });
-  }, [transactions, totalSpent]);
+  }, [transactions, categories, totalSpent]);
 
-  // Daily histogram grouping
-  const dailyData = useMemo(() => {
+  const pieSlices = useMemo<ExpensePieSlice[]>(
+    () =>
+      categorySlices.map(slice => ({
+        id: slice.id,
+        name: slice.name,
+        value: slice.sum,
+        color: slice.color,
+      })),
+    [categorySlices],
+  );
+
+  // Daily bar data (matching ExpenseStats)
+  const dailyBars = useMemo<ExpenseBarChartItem[]>(() => {
     if (!transactions.length) return [];
 
-    const map = new Map<
-      string,
-      { dateStr: string; dateObj: Date; sum: number }
-    >();
+    const map = new Map<string, number>();
     for (const t of transactions) {
       const dateObj = t.createdAt ? new Date(t.createdAt) : new Date();
-      const dateStr = !isNaN(dateObj.getTime())
-        ? dateObj.toISOString().slice(0, 10)
-        : 'Unknown';
-      const current = map.get(dateStr) || { dateStr, dateObj, sum: 0 };
-      current.sum += Number(t.amount || 0);
-      map.set(dateStr, current);
+      if (isNaN(dateObj.getTime())) continue;
+      const dateStr = dateObj.toISOString().slice(0, 10);
+      map.set(dateStr, (map.get(dateStr) || 0) + Number(t.amount || 0));
     }
 
-    return Array.from(map.values())
-      .sort((a, b) => a.dateObj.getTime() - b.dateObj.getTime())
-      .map(item => ({
-        label: formatDateLabel(item.dateStr),
-        sum: item.sum,
+    return Array.from(map.entries())
+      .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+      .map(([dateStr, sum]) => ({
+        id: dateStr,
+        label: `${dateStr.slice(8, 10)}.${dateStr.slice(5, 7)}`,
+        tooltipTitle: dateStr,
+        value: sum,
+        color: '#2e7d32',
       }));
   }, [transactions]);
-
-  const maxDailySum = useMemo(() => {
-    if (!dailyData.length) return 1;
-    return Math.max(...dailyData.map(d => d.sum), 1);
-  }, [dailyData]);
-
-  // Render SVG Donut Chart
-  const renderDonutChart = () => {
-    const size = 230;
-    const center = size / 2;
-    const radius = 80;
-    const strokeWidth = 22;
-    const circumference = 2 * Math.PI * radius;
-
-    let accumOffset = 0;
-    const gap = categorySlices.length > 1 ? 6 : 0;
-
-    return (
-      <View style={styles.chartCenterContainer}>
-        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-          <G rotation="-90" origin={`${center}, ${center}`}>
-            {/* Background ring */}
-            <Circle
-              cx={center}
-              cy={center}
-              r={radius}
-              stroke="#1e293b"
-              strokeWidth={strokeWidth}
-              fill="transparent"
-            />
-            {categorySlices.map((slice, i) => {
-              const sliceLength = (slice.percentage / 100) * circumference;
-              const drawLength = Math.max(0, sliceLength - gap);
-              const dashArray = `${drawLength} ${circumference - drawLength}`;
-              const strokeDashoffset = -accumOffset;
-              accumOffset += sliceLength;
-
-              return (
-                <Circle
-                  key={`${slice.name}-${i}`}
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  stroke={slice.color}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={dashArray}
-                  strokeDashoffset={strokeDashoffset}
-                  strokeLinecap="round"
-                  fill="transparent"
-                />
-              );
-            })}
-          </G>
-        </Svg>
-        {/* Ring Center Text */}
-        <View pointerEvents="none" style={styles.donutCenterContent}>
-          <Text style={styles.donutSubLabel}>Spent</Text>
-          <Text style={styles.donutMainValue} numberOfLines={1}>
-            {`${formatAmount(totalSpent)} ${currency}`}
-          </Text>
-          {!!selectedExpense && (
-            <Text style={styles.donutExpenseTitle} numberOfLines={1}>
-              {selectedExpense.title}
-            </Text>
-          )}
-        </View>
-      </View>
-    );
-  };
-
-  // Render Histogram (Bar Chart by Day)
-  const renderHistogram = () => {
-    const barMaxHeight = 150;
-
-    return (
-      <View style={styles.histogramCard}>
-        {/* Y Axis Reference Labels */}
-        <View style={styles.gridLinesContainer}>
-          <View style={styles.gridRow}>
-            <Text style={styles.gridLabel}>{formatAmount(maxDailySum)}</Text>
-            <View style={styles.gridLine} />
-          </View>
-          <View style={styles.gridRow}>
-            <Text style={styles.gridLabel}>
-              {formatAmount(maxDailySum / 2)}
-            </Text>
-            <View style={styles.gridLine} />
-          </View>
-          <View style={styles.gridRow}>
-            <Text style={styles.gridLabel}>0</Text>
-            <View style={styles.gridLine} />
-          </View>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.histogramBarsScroll}
-        >
-          {dailyData.map((item, idx) => {
-            const heightPercent = maxDailySum > 0 ? item.sum / maxDailySum : 0;
-            const barHeight = Math.max(12, heightPercent * barMaxHeight);
-            const sliceColor = CATEGORY_PALETTE[idx % CATEGORY_PALETTE.length];
-
-            return (
-              <View key={`${item.label}-${idx}`} style={styles.barColumn}>
-                <Text style={styles.barValueText}>
-                  {formatAmount(item.sum)}
-                </Text>
-                <View style={styles.barTrack}>
-                  <View
-                    style={[
-                      styles.barFill,
-                      {
-                        height: barHeight,
-                        backgroundColor: sliceColor,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barLabelText}>{item.label}</Text>
-              </View>
-            );
-          })}
-        </ScrollView>
-      </View>
-    );
-  };
 
   return (
     <ScreenWrapper scrollable>
@@ -299,11 +208,12 @@ export default function Report() {
             <Text style={styles.dropdownTitle} numberOfLines={1}>
               {selectedExpense ? selectedExpense.title : 'Select Expense'}
             </Text>
-            <ChevronDown color="#94a3b8" size={18} style={{ marginLeft: 6 }} />
+            <ChevronDown color="#94a3b8" size={18} style={styles.chevronIcon} />
           </TouchableOpacity>
 
           <View style={styles.toggleGroup}>
             <TouchableOpacity
+              testID="report-toggle-donut"
               style={[
                 styles.toggleBtn,
                 chartType === 'donut' && styles.toggleBtnActive,
@@ -318,6 +228,7 @@ export default function Report() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              testID="report-toggle-histogram"
               style={[
                 styles.toggleBtn,
                 chartType === 'histogram' && styles.toggleBtnActive,
@@ -349,37 +260,88 @@ export default function Report() {
           </View>
         ) : (
           <>
-            {/* Main Visual Component: Donut Chart or Daily Histogram */}
-            <View style={styles.chartWrapper}>
-              {chartType === 'donut' ? renderDonutChart() : renderHistogram()}
+            {/* Main Visual Component: Shared Pie or Bar Chart */}
+            <View style={styles.chartCard}>
+              {chartType === 'donut' ? (
+                <>
+                  <ExpenseCategoryPieChart
+                    slices={pieSlices}
+                    total={totalSpent}
+                    selectedIndex={selectedSlice}
+                    onSelectSlice={setSelectedSlice}
+                    formatAmount={formatAmount}
+                  />
+                  <Text style={styles.totalText}>
+                    Total: {formatAmount(totalSpent)}
+                  </Text>
+                </>
+              ) : (
+                <ExpenseBarChart
+                  items={dailyBars}
+                  currency={currency}
+                  formatAmount={formatAmount}
+                  barWidth={14}
+                  spacing={14}
+                  labelHeight={48}
+                  labelsExtraHeight={24}
+                  defaultBarColor="#2e7d32"
+                  idPrefix="report-daily"
+                />
+              )}
             </View>
 
             {/* Category Breakdown List */}
             <View style={styles.breakdownSection}>
               <Text style={styles.sectionTitle}>Breakdown by Category</Text>
-              {categorySlices.map((cat, i) => (
-                <View key={`${cat.name}-${i}`} style={styles.categoryRow}>
-                  <View
+              {categorySlices.map((cat, i) => {
+                const isSelected = chartType === 'donut' && selectedSlice === i;
+                return (
+                  <TouchableOpacity
+                    key={`${cat.id}-${i}`}
                     style={[
-                      styles.categoryIconCircle,
-                      { backgroundColor: `${cat.color}22` },
+                      styles.categoryRow,
+                      isSelected && {
+                        borderColor: cat.color,
+                        backgroundColor: `${cat.color}18`,
+                      },
                     ]}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      if (chartType === 'donut') {
+                        setSelectedSlice(prev => (prev === i ? null : i));
+                      }
+                    }}
                   >
-                    <ShoppingBag color={cat.color} size={18} />
-                  </View>
+                    <View
+                      style={[
+                        styles.categoryIconCircle,
+                        { backgroundColor: `${cat.color}22` },
+                      ]}
+                    >
+                      {cat.icon ? (
+                        <IconSymbol
+                          name={cat.icon}
+                          size={18}
+                          color={cat.color}
+                        />
+                      ) : (
+                        <ShoppingBag color={cat.color} size={18} />
+                      )}
+                    </View>
 
-                  <View style={styles.categoryInfo}>
-                    <Text style={styles.categoryName}>{cat.name}</Text>
-                    <Text style={styles.categoryPercent}>
-                      {`${cat.percentage.toFixed(2)}%`}
+                    <View style={styles.categoryInfo}>
+                      <Text style={styles.categoryName}>{cat.name}</Text>
+                      <Text style={styles.categoryPercent}>
+                        {`${cat.percentage.toFixed(2)}%`}
+                      </Text>
+                    </View>
+
+                    <Text style={styles.categoryAmount}>
+                      {formatAmount(cat.sum)}
                     </Text>
-                  </View>
-
-                  <Text style={styles.categoryAmount}>
-                    {`${formatAmount(cat.sum)} ${currency}`}
-                  </Text>
-                </View>
-              ))}
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </>
         )}
@@ -417,18 +379,18 @@ export default function Report() {
                         setDropdownOpen(false);
                       }}
                     >
-                      <View style={{ flex: 1 }}>
+                      <View style={styles.optionTextWrap}>
                         <Text
                           style={[
                             styles.expenseOptionTitle,
-                            isSelected && { color: '#38bdf8' },
+                            isSelected && styles.expenseOptionTitleSelected,
                           ]}
                         >
                           {item.title}
                         </Text>
                         <Text style={styles.expenseOptionSub}>
-                          {`Total: ${formatAmount(item.sum || 0)} ${
-                            item.currency || 'EUR'
+                          {`Total: ${formatNumber(item.sum || 0)} ${
+                            item.currency || '€'
                           }`}
                         </Text>
                       </View>
@@ -468,12 +430,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     maxWidth: '70%',
     borderWidth: 1,
-    borderColor: '#2d3342',
+    borderColor: '#374151',
   },
   dropdownTitle: {
     color: '#f8fafc',
     fontSize: 16,
     fontWeight: '700',
+  },
+  chevronIcon: {
+    marginLeft: 6,
   },
   toggleGroup: {
     flexDirection: 'row',
@@ -481,7 +446,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 3,
     borderWidth: 1,
-    borderColor: '#2d3342',
+    borderColor: '#374151',
   },
   toggleBtn: {
     paddingHorizontal: 12,
@@ -506,7 +471,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 60,
     backgroundColor: '#1e212b',
-    borderRadius: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
     padding: 20,
   },
   emptyTitle: {
@@ -520,110 +487,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
   },
-  chartWrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 24,
-  },
-  chartCenterContainer: {
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-  },
-  donutCenterContent: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  donutSubLabel: {
-    color: '#94a3b8',
-    fontSize: 13,
-    fontWeight: '500',
-    marginBottom: 2,
-  },
-  donutMainValue: {
-    color: '#f8fafc',
-    fontSize: 22,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  donutExpenseTitle: {
-    color: '#64748b',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  histogramCard: {
-    width: '100%',
-    backgroundColor: '#141821',
-    borderRadius: 16,
-    padding: 16,
+  chartCard: {
+    backgroundColor: '#1e212b',
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#1f2937',
+    borderColor: '#374151',
+    padding: 12,
+    marginBottom: 20,
   },
-  gridLinesContainer: {
-    position: 'absolute',
-    top: 36,
-    left: 16,
-    right: 16,
-    height: 150,
-    justifyContent: 'space-between',
-  },
-  gridRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  gridLabel: {
-    color: '#64748b',
-    fontSize: 10,
-    width: 45,
-  },
-  gridLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#1e293b',
-  },
-  histogramBarsScroll: {
-    paddingLeft: 50,
-    paddingRight: 16,
-    paddingTop: 10,
-    alignItems: 'flex-end',
-    minWidth: '100%',
-  },
-  barColumn: {
-    alignItems: 'center',
-    marginRight: 16,
-    width: 48,
-  },
-  barValueText: {
-    color: '#cbd5e1',
-    fontSize: 11,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  barTrack: {
-    height: 150,
-    width: 28,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(30, 41, 59, 0.5)',
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  barFill: {
-    width: '100%',
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
-  },
-  barLabelText: {
+  totalText: {
     color: '#94a3b8',
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 8,
-    textAlign: 'center',
   },
   breakdownSection: {
-    marginTop: 8,
+    marginTop: 4,
   },
   sectionTitle: {
     color: '#f8fafc',
@@ -635,14 +513,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1e212b',
-    borderRadius: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#374151',
     padding: 12,
     marginBottom: 8,
   },
   categoryIconCircle: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -699,10 +579,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#38bdf8',
   },
+  optionTextWrap: {
+    flex: 1,
+  },
   expenseOptionTitle: {
     color: '#f8fafc',
     fontSize: 16,
     fontWeight: '700',
+  },
+  expenseOptionTitleSelected: {
+    color: '#38bdf8',
   },
   expenseOptionSub: {
     color: '#94a3b8',

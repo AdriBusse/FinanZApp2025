@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Switch } from 'react-native';
 import FormBottomSheet, {
   formStyles as commonFormStyles,
@@ -34,10 +34,16 @@ export default function EditExpenseSheet({
   const [spendingLimit, setSpendingLimit] = useState('');
   const { updateExpense } = useExpenses({ includeList: false });
   const [updating, setUpdating] = useState(false);
+  const initializedForIdRef = useRef<string | null>(null);
 
-  // Initialize form when opening
+  // Initialize form when opening (avoid wiping user edits on background refetches)
   useEffect(() => {
-    if (open && expense) {
+    if (!open) {
+      initializedForIdRef.current = null;
+      return;
+    }
+    if (expense && initializedForIdRef.current !== expense.id) {
+      initializedForIdRef.current = expense.id;
       setTitle(expense.title || '');
       setCurrency(expense.currency || '');
       setArchived(!!expense.archived);
@@ -55,16 +61,17 @@ export default function EditExpenseSheet({
 
   const handleSubmit = async () => {
     if (!isValid || !expense) return;
-    // legacy snapshot removed with store
+    const normalizedLimit = spendingLimit.trim().replace(',', '.');
+    const parsedLimit =
+      normalizedLimit.length > 0 ? Number(normalizedLimit) : Number.NaN;
     const updatedFields = {
       title: title.trim(),
       currency: currency.trim() || null,
       archived,
       monthlyRecurring,
-      spendingLimit:
-        spendingLimit.trim().length > 0 && !Number.isNaN(Number(spendingLimit))
-          ? parseInt(spendingLimit, 10)
-          : null,
+      spendingLimit: Number.isFinite(parsedLimit)
+        ? Math.round(parsedLimit)
+        : null,
     };
     try {
       setUpdating(true);

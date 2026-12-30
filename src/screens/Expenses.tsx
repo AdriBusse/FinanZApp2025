@@ -15,10 +15,16 @@ import FABSpeedDial from '../components/FABSpeedDial';
 import FormBottomSheet from '../components/FormBottomSheet';
 import Input from '../components/atoms/Input';
 import RoundedButton from '../components/atoms/RoundedButton';
-import { Trash2, Info } from 'lucide-react-native';
+import { Info } from 'lucide-react-native';
 import InfoModal from '../components/atoms/InfoModal';
+import {
+  RowContextMenuButton,
+  SwipeableDeleteRow,
+} from '../components/molecules/SwipeableDeleteRow';
 import { preferences } from '../services/preferences';
 import { useExpenses } from '../hooks/useExpenses';
+
+const EMPTY_EXPENSES = [] as const;
 
 export default function Expenses() {
   const navigation = useNavigation<any>();
@@ -39,8 +45,8 @@ export default function Expenses() {
     loading: archivedLoading,
     refetch: refetchArchivedExpenses,
   } = archivedExpensesQuery;
-  const activeExpenses = expensesData?.getExpenses || [];
-  const archivedExpenses = archivedExpensesData?.getExpenses || [];
+  const activeExpenses = expensesData?.getExpenses || EMPTY_EXPENSES;
+  const archivedExpenses = archivedExpensesData?.getExpenses || EMPTY_EXPENSES;
   const [isSpeedDialOpen, setIsSpeedDialOpen] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -266,90 +272,91 @@ export default function Expenses() {
               const isPending = pendingCreateIds.has(item.id);
               const isDeleting = pendingDeleteIds.has(item.id);
               const isBlocked = isPending || isDeleting;
+              const confirmDeleteExpense = () => {
+                Alert.alert(
+                  'Delete Expense',
+                  `Are you sure you want to delete "${item.title}"?`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Delete',
+                      style: 'destructive',
+                      onPress: async () => {
+                        setPendingDeletes(prev => ({
+                          ...prev,
+                          [item.id]: true,
+                        }));
+                        try {
+                          await deleteExpense(item.id);
+                        } catch (err) {
+                          console.error('Error deleting expense:', err);
+                          setPendingDeletes(prev => {
+                            const next = { ...prev };
+                            delete next[item.id];
+                            return next;
+                          });
+                        }
+                      },
+                    },
+                  ],
+                );
+              };
               return (
-              <TouchableOpacity
-                style={[
-                  styles.expenseItem,
-                  showArchived && item.archived ? styles.archivedItem : null,
-                  isBlocked ? styles.loadingItem : null,
-                ]}
-                onPress={() => {
-                  if (isBlocked) {
-                    Alert.alert(
-                      'Please wait',
-                      'This expense is still syncing. Try again in a moment.',
-                    );
-                    return;
-                  }
-                  navigation.navigate('ExpenseTransactions', {
-                    expenseId: item.id,
-                  });
-                }}
-              >
-                <View>
-                  <Text style={styles.expenseName}>{item.title}</Text>
-                  <Text style={styles.expenseSub}>
-                    {(item.transactionCount ?? 0).toLocaleString()} entries
-                  </Text>
-                </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.expenseSum}>{`${(
-                    item.sum ?? 0
-                  ).toLocaleString()}${
-                    item.currency ? ` ${item.currency}` : ''
-                  }`}</Text>
-                  {isBlocked ? (
-                    <ActivityIndicator
-                      size="small"
-                      color="#60a5fa"
-                      style={{ marginLeft: 12 }}
-                    />
-                  ) : (
-                    <TouchableOpacity
-                      accessibilityLabel="Delete expense"
-                      onPress={() => {
+                <SwipeableDeleteRow
+                  onDelete={confirmDeleteExpense}
+                  disabled={isBlocked}
+                  containerStyle={styles.swipeContainer}
+                  deleteAccessibilityLabel="Delete expense"
+                >
+                  <TouchableOpacity
+                    style={[
+                      styles.expenseItem,
+                      showArchived && item.archived
+                        ? styles.archivedItem
+                        : null,
+                      isBlocked ? styles.loadingItem : null,
+                    ]}
+                    onPress={() => {
+                      if (isBlocked) {
                         Alert.alert(
-                          'Delete Expense',
-                          `Are you sure you want to delete "${item.title}"?`,
-                          [
-                            { text: 'Cancel', style: 'cancel' },
-                            {
-                              text: 'Delete',
-                              style: 'destructive',
-                              onPress: async () => {
-                                setPendingDeletes(prev => ({
-                                  ...prev,
-                                  [item.id]: true,
-                                }));
-                                try {
-                                  await deleteExpense(item.id);
-                                } catch (err) {
-                                  console.error(
-                                    'Error deleting expense:',
-                                    err,
-                                  );
-                                  setPendingDeletes(prev => {
-                                    const next = { ...prev };
-                                    delete next[item.id];
-                                    return next;
-                                  });
-                                }
-                              },
-                            },
-                          ],
+                          'Please wait',
+                          'This expense is still syncing. Try again in a moment.',
                         );
-                      }}
-                      style={{ marginLeft: 12, padding: 6 }}
-                    >
-                      <Trash2
-                        color="#ef4444"
-                        size={20}
-                        style={{ opacity: 0.8 }}
-                      />
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </TouchableOpacity>
+                        return;
+                      }
+                      navigation.navigate('ExpenseTransactions', {
+                        expenseId: item.id,
+                      });
+                    }}
+                  >
+                    <View>
+                      <Text style={styles.expenseName}>{item.title}</Text>
+                      <Text style={styles.expenseSub}>
+                        {(item.transactionCount ?? 0).toLocaleString()} entries
+                      </Text>
+                    </View>
+                    <View style={styles.rowRight}>
+                      <Text style={styles.expenseSum}>{`${(
+                        item.sum ?? 0
+                      ).toLocaleString()}${
+                        item.currency ? ` ${item.currency}` : ''
+                      }`}</Text>
+                      {isBlocked ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#60a5fa"
+                          style={styles.trailingControl}
+                        />
+                      ) : (
+                        <RowContextMenuButton
+                          onDelete={confirmDeleteExpense}
+                          accessibilityLabel="Expense options"
+                          style={styles.trailingControl}
+                        />
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                </SwipeableDeleteRow>
               );
             }}
           />
@@ -470,10 +477,9 @@ function CreateExpenseModal({
   const { expenseTemplatesQuery } = useExpenses({
     includeTemplates: monthlyRecurring,
   });
-  const { refetch: refetchTemplates, loading: templatesLoading } =
-    expenseTemplatesQuery;
+  const { refetch: refetchTemplates } = expenseTemplatesQuery;
 
-  const loadTemplates = async () => {
+  const loadTemplates = useCallback(async () => {
     try {
       const { data } = await refetchTemplates();
       const list: Array<{ id: string; describtion: string; amount?: number }> =
@@ -488,10 +494,10 @@ function CreateExpenseModal({
       } else {
         setSelectedTemplateIds(list.map(t => t.id));
       }
-    } catch (e) {
+    } catch {
       setTemplates([]);
     }
-  };
+  }, [refetchTemplates]);
 
   // Reset when closed so the next open is empty
   React.useEffect(() => {
@@ -511,7 +517,7 @@ function CreateExpenseModal({
     if (visible && monthlyRecurring) {
       void loadTemplates();
     }
-  }, [visible, monthlyRecurring]);
+  }, [visible, monthlyRecurring, loadTemplates]);
 
   return (
     <FormBottomSheet
@@ -654,6 +660,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   titleMeta: { color: '#94a3b8', fontSize: 12 },
+  swipeContainer: { borderRadius: 12 },
   expenseItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -662,6 +669,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e212b',
     borderRadius: 12,
   },
+  rowRight: { flexDirection: 'row', alignItems: 'center' },
+  trailingControl: { marginLeft: 8 },
   sep: { height: 12 },
   expenseName: { color: '#fff', fontSize: 16, fontWeight: '700' },
   expenseSub: { color: '#94a3b8', marginTop: 4 },

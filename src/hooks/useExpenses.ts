@@ -3,7 +3,11 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { GETEXPENSES } from '../queries/GetExpenses';
 import { GETARCHIVEDEXPENSES } from '../queries/GetArchivedExpenses';
 import { GETEXPENSE } from '../queries/GetExpense';
-import { GETEXPENSECATEGORIES } from '../queries/GetExpenseCategories';
+import {
+  GETEXPENSECATEGORIES,
+  GET_EXPENSE_CATEGORIES_BY_USAGE,
+} from '../queries/GetExpenseCategories';
+import type { IGetExpenseCategories } from '../queries/types/IGetExpenseCategories';
 import { CATEGORY_METADATA_QUERY } from '../queries/GetCategoryMetadata';
 import { CREATEEXPENSE } from '../queries/mutations/Expenses/CreateExpense';
 import { UPDATEEXPENSE } from '../queries/mutations/Expenses/UpdateExpense';
@@ -80,7 +84,9 @@ export const useExpenses = (options?: UseExpensesOptions) => {
     DELETEEXPENSETRANSACTION,
   );
 
-  const [createCategoryMutation] = useMutation(CREATEEXPANSECATEGORY);
+  const [createCategoryMutation] = useMutation<{
+    createExpenseCategory: IGetExpenseCategories['getExpenseCategories'][number];
+  }>(CREATEEXPANSECATEGORY);
   const [updateCategoryMutation] = useMutation(UPDATEEXPENSECATEGORY);
   const [deleteCategoryMutation] = useMutation(DELETEEXPENSECATEGORY);
 
@@ -384,6 +390,25 @@ export const useExpenses = (options?: UseExpensesOptions) => {
   ) => {
     await createCategoryMutation({
       variables: { name, color, icon },
+      update: (cache, { data }) => {
+        const category = data?.createExpenseCategory;
+        if (!category) return;
+        cache.updateQuery<IGetExpenseCategories>(
+          { query: GET_EXPENSE_CATEGORIES_BY_USAGE },
+          existing => {
+            if (!existing) return existing;
+            return {
+              ...existing,
+              getExpenseCategories: [
+                ...existing.getExpenseCategories.filter(
+                  item => item.id !== category.id,
+                ),
+                category,
+              ],
+            };
+          },
+        );
+      },
       refetchQueries: [{ query: GETEXPENSECATEGORIES }],
       awaitRefetchQueries: true,
     });

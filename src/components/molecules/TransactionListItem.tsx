@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { Trash2 } from 'lucide-react-native';
+import { RowContextMenuButton, SwipeableDeleteRow } from './SwipeableDeleteRow';
 
 export interface TransactionListItemProps {
   id: string;
@@ -31,44 +31,57 @@ export default function TransactionListItem({
   onPress,
   onDelete,
 }: TransactionListItemProps) {
+  const handleDelete = onDelete ? () => onDelete(id) : undefined;
+
   return (
-    <TouchableOpacity
-      style={[styles.row, loading && styles.rowLoading]}
-      onPress={onPress}
-      activeOpacity={onPress ? 0.7 : 1}
+    <SwipeableDeleteRow
+      onDelete={handleDelete}
+      disabled={!!loading}
+      containerStyle={styles.swipeContainer}
+      deleteAccessibilityLabel="Delete transaction"
     >
-      <View style={{ flex: 1 }}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        {!!subtitle && <Text style={styles.rowSub}>{subtitle}</Text>}
-      </View>
-      {typeof amount === 'number' && (
-        <Text style={styles.rowAmount}>
-          {`${(chainTotal ?? amount).toLocaleString()}${
-            currency ? ` ${currency}` : ''
-          }`}
-          {chainTotal !== undefined
-            ? ` (${amount.toLocaleString()}${currency ? ` ${currency}` : ''})`
-            : ''}
-        </Text>
-      )}
-      {loading ? (
-        <ActivityIndicator size="small" color="#60a5fa" />
-      ) : !!onDelete ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Delete transaction"
-          onPress={() => onDelete(id)}
-          style={{ marginLeft: 8, padding: 4 }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Trash2 color="#ef4444" size={20} style={{ opacity: 0.8 }} />
-        </TouchableOpacity>
-      ) : null}
-    </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.row, loading && styles.rowLoading]}
+        onPress={onPress}
+        activeOpacity={onPress ? 0.7 : 1}
+      >
+        <View style={styles.textWrap}>
+          <Text style={styles.rowTitle}>{title}</Text>
+          {!!subtitle && <Text style={styles.rowSub}>{subtitle}</Text>}
+        </View>
+        {typeof amount === 'number' && (
+          <Text style={styles.rowAmount}>
+            {`${(chainTotal ?? amount).toLocaleString()}${
+              currency ? ` ${currency}` : ''
+            }`}
+            {chainTotal !== undefined
+              ? ` (${amount.toLocaleString()}${currency ? ` ${currency}` : ''})`
+              : ''}
+          </Text>
+        )}
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color="#60a5fa"
+            style={styles.trailingControl}
+          />
+        ) : handleDelete ? (
+          <RowContextMenuButton
+            onDelete={handleDelete}
+            accessibilityLabel="Transaction options"
+            style={styles.trailingControl}
+          />
+        ) : null}
+      </TouchableOpacity>
+    </SwipeableDeleteRow>
   );
 }
 
 const styles = StyleSheet.create({
+  swipeContainer: {
+    borderRadius: 10,
+    marginBottom: 6,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -76,12 +89,18 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e212b',
     padding: 10,
     borderRadius: 10,
-    marginBottom: 6,
   },
   rowLoading: {
     opacity: 0.7,
   },
+  textWrap: {
+    flex: 1,
+    paddingRight: 8,
+  },
   rowTitle: { color: '#f8fafc', fontSize: 16, fontWeight: '700' },
   rowSub: { color: '#94a3b8', marginTop: 2 },
   rowAmount: { color: '#f1f5f9', fontWeight: '800' },
+  trailingControl: {
+    marginLeft: 6,
+  },
 });
